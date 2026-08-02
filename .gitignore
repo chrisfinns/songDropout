@@ -1,0 +1,14 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# App data — audio, stems, and processing scratch (large, local, often copyrighted)
+library/
+.work/
+
+# Saved takes
+*.webm
+
+# macOS
+.DS_Store

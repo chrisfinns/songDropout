@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dropout</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ground:#0E121A; --panel:#161C27; --panel-2:#1D2532; --line:#2A3444;
+  --ink:#E9ECF1; --ink-dim:#8592A6; --ink-faint:#55627A;
+  --live:#FFA53B; --void:#B8556B; --rec:#E5484D; --ok:#5BC08C;
+  --r:3px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--ground); color:var(--ink);
+  font-family:'IBM Plex Mono',ui-monospace,monospace;
+  font-size:13px; line-height:1.5;
+  padding:22px; display:grid; gap:18px;
+  grid-template-columns:290px minmax(0,1fr);
+  align-items:start;
+  transition:background .18s linear;
+}
+body.void{background:#05070A}
+h1{
+  font-family:'Space Grotesk',system-ui,sans-serif;
+  font-size:23px; font-weight:700; letter-spacing:-.03em; line-height:1;
+}
+h1 small{display:block;font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:400;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--ink-faint);margin-top:7px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:15px}
+.panel + .panel{margin-top:14px}
+.eyebrow{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-faint);
+  margin-bottom:11px;display:flex;justify-content:space-between;align-items:center}
+label{display:block;font-size:11px;color:var(--ink-dim);margin-bottom:5px}
+input,select,button{font-family:inherit;font-size:12px;color:var(--ink);
+  background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r);padding:7px 9px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--live);outline-offset:1px}
+input[type=text]{width:100%}
+input[type=number]{width:100%}
+select{width:100%}
+button{cursor:pointer;transition:border-color .12s,color .12s}
+button:hover:not(:disabled){border-color:var(--ink-faint)}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.primary{background:var(--live);border-color:var(--live);color:#0E121A;font-weight:600}
+button.rec{background:var(--rec);border-color:var(--rec);color:#fff;font-weight:600}
+button.wide{width:100%}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.row-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px}
+.field{margin-bottom:11px}
+.hint{font-size:10px;color:var(--ink-faint);margin-top:5px;line-height:1.45}
+
+/* library */
+.song{padding:8px 9px;border:1px solid transparent;border-radius:var(--r);cursor:pointer;
+  display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.song:hover{background:var(--panel-2)}
+.song.on{border-color:var(--live);background:var(--panel-2)}
+.song .t{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song .b{font-size:10px;color:var(--ink-faint);flex:none}
+.empty{color:var(--ink-faint);font-size:11px;padding:6px 0}
+
+/* the ribbon — bar grid, dropouts cut out as voids */
+.stage{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
+  padding:20px;transition:border-color .18s}
+body.void .stage{border-color:var(--void)}
+.readout{display:flex;align-items:flex-end;gap:26px;margin-bottom:20px}
+.bignum{font-family:'Space Grotesk',sans-serif;font-size:74px;font-weight:700;line-height:.85;
+  letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+body.void .bignum{color:var(--void)}
+.beatdots{display:flex;gap:5px;padding-bottom:11px}
+.beatdots i{width:9px;height:9px;border-radius:50%;background:var(--line);display:block}
+.beatdots i.on{background:var(--live)}
+body.void .beatdots i.on{background:var(--void)}
+.state{margin-left:auto;text-align:right;padding-bottom:11px}
+.state b{font-family:'Space Grotesk',sans-serif;font-size:15px;letter-spacing:.02em;display:block}
+.state span{font-size:10px;color:var(--ink-faint);letter-spacing:.1em;text-transform:uppercase}
+
+.ribbon{position:relative;height:56px;display:flex;gap:2px;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:7px 0}
+.bar{flex:1 1 0;min-width:0;border-radius:1px;background:var(--panel-2);position:relative}
+.bar.mute{background:transparent;box-shadow:inset 0 0 0 1px var(--void)}
+.bar.now{background:var(--live)}
+.bar.now.mute{background:transparent;box-shadow:inset 0 0 0 2px var(--void)}
+.bar.mark::after{content:attr(data-n);position:absolute;top:-19px;left:0;font-size:9px;color:var(--ink-faint)}
+.head{position:absolute;top:0;bottom:0;width:1px;background:var(--ink);pointer-events:none}
+.transport{display:flex;gap:9px;margin-top:20px;align-items:center;flex-wrap:wrap}
+.time{margin-left:auto;font-size:11px;color:var(--ink-dim);font-variant-numeric:tabular-nums}
+
+.take{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
+audio{width:100%;height:34px;margin-top:8px;filter:invert(.9) hue-rotate(180deg)}
+.msg{font-size:11px;padding:8px 10px;border-radius:var(--r);margin-top:9px;line-height:1.5}
+.msg.err{background:rgba(229,72,77,.1);border:1px solid rgba(229,72,77,.35);color:#FF9B9E}
+.msg.work{background:var(--panel-2);border:1px solid var(--line);color:var(--ink-dim)}
+.msg.ok{background:rgba(91,192,140,.09);border:1px solid rgba(91,192,140,.3);color:var(--ok)}
+.warn{font-size:10px;color:var(--void);margin-top:7px;line-height:1.45}
+@media (max-width:880px){body{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div>
+  <h1>Dropout<small>hold the time when the track leaves</small></h1>
+
+  <div class="panel" style="margin-top:16px">
+    <div class="eyebrow">Add a song</div>
+    <div class="field">
+      <input type="text" id="url" placeholder="youtube url">
+    </div>
+    <button class="wide" id="add">Fetch and split</button>
+    <div class="hint">Extracts audio, separates vocals from backing, finds the beat. The split takes a few minutes the first time.</div>
+    <div id="jobmsg"></div>
+  </div>
+
+  <div class="panel">
+    <div class="eyebrow">Library <span id="libcount"></span></div>
+    <div id="lib"><div class="empty">Nothing yet.</div></div>
+  </div>
+</div>
+
+<div>
+  <div class="stage">
+    <div class="readout">
+      <div>
+        <div class="bignum" id="barnum">—</div>
+        <div style="font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-faint);margin-top:9px">Bar</div>
+      </div>
+      <div class="beatdots" id="dots"></div>
+      <div class="state">
+        <b id="stateline">No song loaded</b>
+        <span id="statesub">select from library</span>
+      </div>
+    </div>
+
+    <div class="ribbon" id="ribbon"><div class="head" id="head" style="display:none"></div></div>
+
+    <div class="transport">
+      <button class="primary" id="play" disabled>Play</button>
+      <button class="rec" id="record" disabled>Record take</button>
+      <button id="stop" disabled>Stop</button>
+      <button id="tap" disabled title="Hit this on a downbeat while playing to align the grid">Tap bar 1</button>
+      <div class="time" id="clock">0:00</div>
+    </div>
+
+    <div class="take" id="take" style="display:none">
+      <div class="eyebrow">Last take</div>
+      <audio id="takeaudio" controls></audio>
+      <div class="transport" style="margin-top:9px">
+        <button id="savetake">Save take</button>
+        <span class="hint" id="takeinfo" style="margin:0"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="eyebrow">Dropout pattern</div>
+    <div class="row-3">
+      <div class="field"><label>Play bars</label><input type="number" id="playBars" value="4" min="1" max="64"></div>
+      <div class="field"><label>Silent bars</label><input type="number" id="dropBars" value="2" min="1" max="32"></div>
+      <div class="field"><label>Lead-in bars</label><input type="number" id="leadBars" value="8" min="0" max="128"></div>
+    </div>
+    <div class="row-3">
+      <div class="field"><label>Meter</label>
+        <select id="meter"><option value="4" selected>4/4</option><option value="3">3/4</option><option value="6">6/8</option><option value="2">2/4</option></select>
+      </div>
+      <div class="field"><label>Bar 1 is beat</label>
+        <select id="offset"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+      </div>
+      <div class="field"><label>Nudge (ms)</label><input type="number" id="nudge" value="0" step="5" min="-500" max="500"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Start at bar</label><input type="number" id="startBar" value="1" min="1"></div>
+      <div class="field"><label>Count-in bars</label><input type="number" id="countIn" value="1" min="0" max="4"></div>
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--ink-dim)">
+      <input type="checkbox" id="vary" style="width:auto"> Vary silent length ±1 bar
+    </label>
+  </div>
+
+  <div class="panel">
+    <div class="eyebrow">Sound</div>
+    <div class="row-3">
+      <div class="field"><label>Backing level</label><input type="number" id="bedVol" value="90" min="0" max="100"></div>
+      <div class="field"><label>Vocal guide</label><input type="number" id="gtrVol" value="0" min="0" max="100"></div>
+      <div class="field"><label>Click</label>
+        <select id="clickMode">
+          <option value="none" selected>Off</option>
+          <option value="always">Always on</option>
+          <option value="drop">Only during silence</option>
+        </select>
+      </div>
+    </div>
+    <div class="hint">Vocal guide at 0 is the real test. Click "only during silence" is the training-wheels setting — take it off once you can hold four bars.</div>
+  </div>
+
+  <div class="panel">
+    <div class="eyebrow">Input</div>
+    <div class="field">
+      <label>Microphone / interface</label>
+      <select id="device"><option>Grant mic access to list devices</option></select>
+    </div>
+    <button id="enable">Enable microphone</button>
+    <div class="warn">Monitor yourself through your interface's own direct monitoring, not through the browser. Browser monitoring adds enough delay to drag you flat.</div>
+    <div class="field" style="margin-top:12px">
+      <label>Recording offset (ms)</label>
+      <input type="number" id="latency" value="0" step="1" min="-500" max="500">
+      <div class="hint">Compensates round-trip delay when lining the take up against the backing. Measure once: record the count-in clicks through the mic, check how late they land.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const api = {
+  library: () => fetch('/api/library').then(r => r.json()),
+  add: body => fetch('/api/add', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()),
+  job: id => fetch('/api/job/'+id).then(r=>r.json()),
+};
+
+let ctx = null;                 // AudioContext
+let song = null;                // meta of loaded song
+let buffers = {bed:null, gtr:null};
+let stream = null, recorder = null, chunks = [], takeBlob = null;
+let transport = null;           // live playback state
+let raf = null;
+
+// ---------------------------------------------------------------- library
+
+async function loadLibrary(selectSlug) {
+  const songs = await api.library();
+  $('libcount').textContent = songs.length ? songs.length : '';
+  const box = $('lib');
+  if (!songs.length) { box.innerHTML = '<div class="empty">Nothing yet.</div>'; return; }
+  box.innerHTML = '';
+  songs.forEach(s => {
+    const el = document.createElement('div');
+    el.className = 'song' + (song && song.slug === s.slug ? ' on' : '');
+    el.innerHTML = `<span class="t"></span><span class="b">${Math.round(s.tempo)}</span>`;
+    el.querySelector('.t').textContent = s.title;
+    el.onclick = () => selectSong(s);
+    box.appendChild(el);
+  });
+  if (selectSlug) {
+    const found = songs.find(s => s.slug === selectSlug);
+    if (found) selectSong(found);
+  }
+}
+
+$('add').onclick = async () => {
+  const url = $('url').value.trim();
+  if (!url) return;
+  $('add').disabled = true;
+  setMsg('jobmsg', 'work', 'Starting…');
+  try {
+    const {job} = await api.add({url});
+    poll(job);
+  } catch (e) {
+    setMsg('jobmsg', 'err', 'Could not reach the server. Is it running?');
+    $('add').disabled = false;
+  }
+};
+
+function poll(jobId) {
+  const tick = async () => {
+    const j = await api.job(jobId);
+    if (j.state === 'running') {
+      setMsg('jobmsg', 'work', `${j.step}${j.detail ? ' — ' + j.detail : ''}`);
+      setTimeout(tick, 1500);
+    } else if (j.state === 'error') {
+      setMsg('jobmsg', 'err', j.error);
+      $('add').disabled = false;
+    } else {
+      setMsg('jobmsg', 'ok', j.detail);
+      $('add').disabled = false;
+      $('url').value = '';
+      loadLibrary(j.slug);
+    }
+  };
+  tick();
+}
+
+function setMsg(where, kind, text) {
+  const el = $(where);
+  el.innerHTML = '';
+  if (!text) return;
+  const d = document.createElement('div');
+  d.className = 'msg ' + kind;
+  d.textContent = text;
+  el.appendChild(d);
+}
+
+// ---------------------------------------------------------------- loading audio
+
+async function selectSong(meta) {
+  stopAll();
+  song = meta;
+  $('stateline').textContent = meta.title;
+  $('statesub').textContent = 'loading stems';
+  loadLibrary();
+  ensureCtx();
+  const get = async name => {
+    const res = await fetch(`/audio/${meta.slug}/${name}`);
+    return ctx.decodeAudioData(await res.arrayBuffer());
+  };
+  try {
+    buffers.bed = await get(meta.stems.backing);
+    buffers.gtr = meta.stems.vocals ? await get(meta.stems.vocals) : null;
+    $('statesub').textContent = `${Math.round(meta.tempo)} bpm · ${fmt(meta.duration)}`;
+    $('play').disabled = $('record').disabled = false;
+    $('startBar').max = Math.max(1, downbeats().length - 1);
+    drawRibbon();
+  } catch (e) {
+    $('statesub').textContent = 'could not decode stems';
+  }
+}
+
+function ensureCtx() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({latencyHint:'interactive'});
+  if (ctx.state === 'suspended') ctx.resume();
+}
+
+const fmt = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+
+// ---------------------------------------------------------------- the grid
+
+function meter() { return parseInt($('meter').value, 10); }
+
+function downbeats() {
+  if (!song) return [];
+  const m = meter();
+  const off = parseInt($('offset').value, 10) - 1;
+  const nudge = parseFloat($('nudge').value) / 1000;
+  const out = [];
+  for (let i = off; i < song.beats.length; i += m) out.push(song.beats[i] + nudge);
+  return out;
+}
+
+/** Silent windows in song-time, as [start, end] pairs. */
+function mutePlan() {
+  const db = downbeats();
+  const play = Math.max(1, +$('playBars').value);
+  const drop = Math.max(1, +$('dropBars').value);
+  const lead = Math.max(0, +$('leadBars').value);
+  const vary = $('vary').checked;
+  const windows = [];
+  let bar = lead;
+  let seed = 1;
+  while (bar + 1 < db.length) {
+    let len = drop;
+    if (vary) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; len = Math.max(1, drop + (seed % 3) - 1); }
+    const a = bar, b = Math.min(bar + len, db.length - 1);
+    if (a >= db.length - 1) break;
+    windows.push([db[a], db[b], a, b]);
+    bar = b + play;
+  }
+  return windows;
+}
+
+function drawRibbon(currentBar = -1) {
+  const db = downbeats();
+  const ribbon = $('ribbon');
+  const head = $('head');
+  [...ribbon.querySelectorAll('.bar')].forEach(n => n.remove());
+  if (!db.length) return;
+  const total = db.length - 1;
+  const muted = new Set();
+  mutePlan().forEach(([, , a, b]) => { for (let i = a; i < b; i++) muted.add(i); });
+  const markEvery = total > 80 ? 16 : total > 40 ? 8 : 4;
+  for (let i = 0; i < total; i++) {
+    const d = document.createElement('div');
+    d.className = 'bar' + (muted.has(i) ? ' mute' : '') + (i === currentBar ? ' now' : '')
+                + (i % markEvery === 0 ? ' mark' : '');
+    if (i % markEvery === 0) d.dataset.n = i + 1;
+    ribbon.insertBefore(d, head);
+  }
+}
+
+['playBars','dropBars','leadBars','meter','offset','nudge','vary'].forEach(id => {
+  $(id).addEventListener('change', () => { if (song) { drawRibbon(); rescheduleMute(); } });
+});
+
+// backing / vocal-guide levels apply live while the song plays
+$('bedVol').addEventListener('input', () => {
+  if (transport) transport.bedGain.gain.setTargetAtTime(+$('bedVol').value / 100, ctx.currentTime, 0.015);
+});
+$('gtrVol').addEventListener('input', () => {
+  if (transport && transport.gtrGain) transport.gtrGain.gain.setTargetAtTime(+$('gtrVol').value / 100, ctx.currentTime, 0.015);
+});
+
+// ---------------------------------------------------------------- transport
+
+function stopAll() {
+  if (raf) cancelAnimationFrame(raf), raf = null;
+  if (transport) {
+    try { transport.bed.stop(); } catch {}
+    try { transport.gtr && transport.gtr.stop(); } catch {}
+    transport = null;
+  }
+  if (recorder && recorder.state === 'recording') recorder.stop();
+  document.body.classList.remove('void');
+  $('stop').disabled = true;
+  $('tap').disabled = true;
+  $('play').disabled = $('record').disabled = !song;
+  $('barnum').textContent = '—';
+  $('head').style.display = 'none';
+  dots(-1);
+}
+
+function dots(active) {
+  const m = meter();
+  const box = $('dots');
+  if (box.children.length !== m) {
+    box.innerHTML = '';
+    for (let i = 0; i < m; i++) box.appendChild(document.createElement('i'));
+  }
+  [...box.children].forEach((el, i) => el.classList.toggle('on', i === active));
+}
+
+const RAMP = 0.008; // 8ms — fast enough to feel like a cut, slow enough not to click
+
+async function start(withRecording) {
+  if (!song || !buffers.bed) return;
+  ensureCtx();
+  stopAll();
+
+  const db = downbeats();
+  const startBar = Math.min(Math.max(1, +$('startBar').value) - 1, db.length - 2);
+  const songStart = db[startBar] ?? 0;
+  const countBars = +$('countIn').value;
+  const barLen = (db[startBar + 1] ?? songStart + 2) - songStart;
+  const lead = 0.25;
+  const t0 = ctx.currentTime + lead;              // when count-in begins
+  const audioStart = t0 + countBars * barLen;      // when the track starts
+
+  // graph
+  const master = ctx.createGain();
+  master.connect(ctx.destination);
+  const mute = ctx.createGain();                   // the dropout automation lives here
+  mute.gain.setValueAtTime(1, t0);
+  mute.connect(master);
+
+  const bed = ctx.createBufferSource();
+  bed.buffer = buffers.bed;
+  const bedGain = ctx.createGain();
+  bedGain.gain.value = +$('bedVol').value / 100;
+  bed.connect(bedGain).connect(mute);
+
+  // always build the vocal-guide path (even at 0) so it can be raised mid-song
+  let gtr = null, gtrGain = null;
+  if (buffers.gtr) {
+    gtr = ctx.createBufferSource();
+    gtr.buffer = buffers.gtr;
+    gtrGain = ctx.createGain();
+    gtrGain.gain.value = +$('gtrVol').value / 100;
+    gtr.connect(gtrGain).connect(mute);
+  }
+
+  // dropout automation — every edge lands exactly on a downbeat
+  const plan = mutePlan().filter(w => w[0] >= songStart);
+  plan.forEach(([a, b]) => {
+    const inAt = audioStart + (a - songStart);
+    const outAt = audioStart + (b - songStart);
+    mute.gain.setValueAtTime(1, inAt - RAMP);
+    mute.gain.linearRampToValueAtTime(0, inAt);
+    mute.gain.setValueAtTime(0, outAt - RAMP);
+    mute.gain.linearRampToValueAtTime(1, outAt);
+  });
+
+  // clicks
+  const clickMode = $('clickMode').value;
+  if (countBars > 0) scheduleClicks(master, t0, countBars * barLen, barLen / meter(), true);
+  if (clickMode !== 'none') {
+    const beatLen = barLen / meter();
+    if (clickMode === 'always') {
+      scheduleClicks(master, audioStart, Math.min(song.duration - songStart, 600), beatLen, false);
+    } else {
+      plan.forEach(([a, b]) => {
+        scheduleClicks(master, audioStart + (a - songStart), (b - a), beatLen, false);
+      });
+    }
+  }
+
+  bed.start(audioStart, songStart);
+  if (gtr) gtr.start(audioStart, songStart);
+
+  transport = {bed, gtr, mute, bedGain, gtrGain, audioStart, songStart, t0, db, startBar, plan, countBars, barLen};
+
+  if (withRecording) await beginRecording();
+
+  $('stop').disabled = false;
+  $('tap').disabled = false;
+  $('play').disabled = $('record').disabled = true;
+  bed.onended = () => { if (transport) stopAll(); };
+  loop();
+}
+
+function scheduleClicks(dest, from, duration, beatLen, accentFirst) {
+  const n = Math.max(0, Math.floor(duration / beatLen));
+  for (let i = 0; i < n; i++) {
+    const t = from + i * beatLen;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.frequency.value = (accentFirst && i % meter() === 0) ? 1600 : 1000;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.28, t + 0.001);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+    osc.connect(g).connect(dest);
+    osc.start(t); osc.stop(t + 0.06);
+  }
+}
+
+// re-apply the dropout automation to a running transport, so tapping/tweaking the
+// grid mid-play moves the actual silences instead of only the ribbon.
+function rescheduleMute() {
+  if (!transport) return;
+  const {mute, audioStart, songStart} = transport;
+  const now = ctx.currentTime;
+  const plan = mutePlan().filter(w => w[0] >= songStart);
+  transport.plan = plan;
+  const songTime = songStart + (now - audioStart);
+  const insideNow = plan.some(([a, b]) => songTime >= a && songTime < b);
+  const g = mute.gain;
+  g.cancelScheduledValues(now);
+  g.setValueAtTime(insideNow ? 0 : 1, now);
+  plan.forEach(([a, b]) => {
+    const inAt = audioStart + (a - songStart);
+    const outAt = audioStart + (b - songStart);
+    if (outAt <= now) return;                 // window already finished
+    if (inAt > now) {                          // going into silence, still ahead
+      g.setValueAtTime(1, Math.max(now, inAt - RAMP));
+      g.linearRampToValueAtTime(0, inAt);
+    }
+    g.setValueAtTime(0, Math.max(now, outAt - RAMP));
+    g.linearRampToValueAtTime(1, outAt);       // coming back in
+  });
+}
+
+function loop() {
+  if (!transport) return;
+  const now = ctx.currentTime;
+  const {audioStart, songStart, db, plan, t0, barLen, countBars} = transport;
+
+  if (now < audioStart) {
+    const into = now - t0;
+    const beat = Math.floor(into / (barLen / meter())) % meter();
+    $('barnum').textContent = countBars > 0 ? '·' : '—';
+    $('stateline').textContent = 'Count in';
+    dots(beat);
+    raf = requestAnimationFrame(loop);
+    return;
+  }
+
+  const songTime = songStart + (now - audioStart);
+  let bar = -1;
+  for (let i = 0; i < db.length - 1; i++) if (songTime >= db[i] && songTime < db[i + 1]) { bar = i; break; }
+  const inVoid = plan.some(([a, b]) => songTime >= a && songTime < b);
+
+  document.body.classList.toggle('void', inVoid);
+  $('barnum').textContent = bar >= 0 ? bar + 1 : '—';
+  $('stateline').textContent = inVoid ? 'Silent' : (recorder && recorder.state === 'recording' ? 'Recording' : 'Playing');
+  $('statesub').textContent = inVoid ? 'hold it' : `${Math.round(song.tempo)} bpm`;
+  $('clock').textContent = fmt(songTime);
+
+  if (bar >= 0) {
+    const frac = (songTime - db[bar]) / (db[bar + 1] - db[bar]);
+    dots(Math.min(meter() - 1, Math.floor(frac * meter())));
+    const ribbon = $('ribbon');
+    const bars = ribbon.querySelectorAll('.bar');
+    bars.forEach((el, i) => el.classList.toggle('now', i === bar));
+    const head = $('head');
+    head.style.display = 'block';
+    head.style.left = (((bar + frac) / (db.length - 1)) * 100) + '%';
+  }
+  raf = requestAnimationFrame(loop);
+}
+
+$('play').onclick = () => start(false);
+$('record').onclick = () => start(true);
+$('stop').onclick = () => stopAll();
+
+// tap the true bar 1 while it plays — snaps offset (which beat) AND nudge (sub-beat
+// trim) so the downbeat lands exactly where you tapped. Tap a few times in a row and
+// it averages them. The change is applied to the live audio, not just the ribbon.
+let taps = [];
+$('tap').onclick = () => {
+  if (!transport) return;
+  const m = meter();
+  const tapTime = transport.songStart + (ctx.currentTime - transport.audioStart);
+  const realNow = ctx.currentTime;
+  if (taps.length && realNow - taps[taps.length - 1].at > 2.5) taps = [];   // stale run, restart
+
+  let best = 0, bestD = Infinity;
+  song.beats.forEach((t, i) => { const d = Math.abs(t - tapTime); if (d < bestD) { bestD = d; best = i; } });
+  taps.push({ phase: best % m, residual: tapTime - song.beats[best], at: realNow });
+
+  // most-tapped phase wins; average the sub-beat residual within that phase
+  const counts = {};
+  taps.forEach(t => counts[t.phase] = (counts[t.phase] || 0) + 1);
+  const phase = +Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+  const same = taps.filter(t => t.phase === phase);
+  const avgRes = same.reduce((s, t) => s + t.residual, 0) / same.length;
+  const ms = Math.max(-500, Math.min(500, Math.round(avgRes * 1000)));
+
+  $('offset').value = phase + 1;
+  $('nudge').value = ms;
+  drawRibbon();
+  rescheduleMute();
+  flashTap();
+  $('statesub').textContent =
+    `bar 1 → beat ${phase + 1}${taps.length > 1 ? ` · ${taps.length} taps` : ''} · nudge ${ms >= 0 ? '+' : ''}${ms}ms`;
+};
+
+function flashTap() {
+  const b = $('tap');
+  b.style.transition = 'none';
+  b.style.background = 'var(--live)';
+  b.style.color = '#0E121A';
+  requestAnimationFrame(() => {
+    b.style.transition = 'background .45s, color .45s';
+    b.style.background = '';
+    b.style.color = '';
+  });
+}
+
+// ---------------------------------------------------------------- recording
+
+$('enable').onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {echoCancellation:false, autoGainControl:false, noiseSuppression:false}
+    });
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const sel = $('device');
+    sel.innerHTML = '';
+    devices.filter(d => d.kind === 'audioinput').forEach(d => {
+      const o = document.createElement('option');
+      o.value = d.deviceId;
+      o.textContent = d.label || 'Input ' + sel.length;
+      sel.appendChild(o);
+    });
+    $('enable').textContent = 'Microphone ready';
+    $('enable').disabled = true;
+  } catch (e) {
+    $('enable').textContent = 'Access denied — check browser permissions';
+  }
+};
+
+$('device').onchange = async () => {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: {deviceId:{exact:$('device').value}, echoCancellation:false, autoGainControl:false, noiseSuppression:false}
+  });
+};
+
+async function beginRecording() {
+  if (!stream) {
+    await $('enable').onclick();
+    if (!stream) return;
+  }
+  chunks = [];
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    takeBlob = new Blob(chunks, {type: recorder.mimeType});
+    $('takeaudio').src = URL.createObjectURL(takeBlob);
+    $('take').style.display = 'block';
+    const off = +$('latency').value;
+    $('takeinfo').textContent = `${song.title} · offset ${off}ms · ${new Date().toLocaleTimeString()}`;
+  };
+  recorder.start();
+}
+
+$('savetake').onclick = () => {
+  if (!takeBlob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(takeBlob);
+  a.download = `${song.slug}-take-${Date.now()}.webm`;
+  a.click();
+};
+
+// space = play/stop
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'SELECT') {
+    e.preventDefault();
+    transport ? stopAll() : start(false);
+  }
+});
+
+dots(-1);
+loadLibrary();
+</script>
+</body>
+</html>
