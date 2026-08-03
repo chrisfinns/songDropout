@@ -150,9 +150,14 @@ audio{width:100%;height:34px;margin-top:8px;filter:invert(.9) hue-rotate(180deg)
       <div class="eyebrow">Last take</div>
       <audio id="takeaudio" controls></audio>
       <div class="transport" style="margin-top:9px">
+        <button class="primary" id="review">Review with backing</button>
         <button id="savetake">Save take</button>
+        <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--ink-dim)">Voice
+          <input type="number" id="takeVol" value="100" min="0" max="100" style="width:62px">
+        </label>
         <span class="hint" id="takeinfo" style="margin:0"></span>
       </div>
+      <div class="hint" style="margin-top:8px">Plays your take over the <b>full</b> backing — no dropouts — lined up by the recording offset. The silent bars are where you find out whether you held.</div>
     </div>
   </div>
 
@@ -224,7 +229,9 @@ const api = {
 let ctx = null;                 // AudioContext
 let song = null;                // meta of loaded song
 let buffers = {bed:null, gtr:null};
-let stream = null, recorder = null, chunks = [], takeBlob = null;
+let stream = null, takeBlob = null;
+let recNodes = null, rec = null, recording = false, workletLoaded = false;
+let takeBuffer = null, takeGeom = null, pendingGeom = null;
 let transport = null;           // live playback state
 let raf = null;
 
@@ -388,7 +395,7 @@ $('bedVol').addEventListener('input', () => {
   if (transport) transport.bedGain.gain.setTargetAtTime(+$('bedVol').value / 100, ctx.currentTime, 0.015);
 });
 $('gtrVol').addEventListener('input', () => {
-  if (transport && transport.gtrGain) transport.gtrGain.gain.setTargetAtTime(+$('gtrVol').value / 100, ctx.currentTime, 0.015);
+  if (transport && !transport.review && transport.gtrGain) transport.gtrGain.gain.setTargetAtTime(+$('gtrVol').value / 100, ctx.currentTime, 0.015);
 });
 
 // ---------------------------------------------------------------- transport
@@ -400,7 +407,7 @@ function stopAll() {
     try { transport.gtr && transport.gtr.stop(); } catch {}
     transport = null;
   }
-  if (recorder && recorder.state === 'recording') recorder.stop();
+  if (recording) finalizeTake();
   document.body.classList.remove('void');
   $('stop').disabled = true;
   $('tap').disabled = true;
@@ -489,7 +496,7 @@ async function start(withRecording) {
 
   transport = {bed, gtr, mute, bedGain, gtrGain, audioStart, songStart, t0, db, startBar, plan, countBars, barLen};
 
-  if (withRecording) await beginRecording();
+  if (withRecording) { pendingGeom = {audioStart, songStart}; await beginRecording(); }
 
   $('stop').disabled = false;
   $('tap').disabled = false;
@@ -561,7 +568,7 @@ function loop() {
 
   document.body.classList.toggle('void', inVoid);
   $('barnum').textContent = bar >= 0 ? bar + 1 : '—';
-  $('stateline').textContent = inVoid ? 'Silent' : (recorder && recorder.state === 'recording' ? 'Recording' : 'Playing');
+  $('stateline').textContent = inVoid ? 'Silent' : (recording ? 'Recording' : (transport.review ? 'Review' : 'Playing'));
   $('statesub').textContent = inVoid ? 'hold it' : `${Math.round(song.tempo)} bpm`;
   $('clock').textContent = fmt(songTime);
 
@@ -656,29 +663,162 @@ $('device').onchange = async () => {
   });
 };
 
+// Capture happens inside the AudioContext (an AudioWorklet), not MediaRecorder, so the
+// take shares the backing's clock. That's what lets us line the two up later without
+// guessing — we know the exact context-time of the first captured sample.
+const REC_WORKLET = `
+class RecProcessor extends AudioWorkletProcessor {
+  constructor() { super(); this._started = false; }
+  process(inputs) {
+    const input = inputs[0];
+    if (input && input[0] && input[0].length) {
+      if (!this._started) { this._started = true; this.port.postMessage({type:'start', time: currentTime}); }
+      const src = input[0];
+      const copy = new Float32Array(src.length);
+      copy.set(src);
+      this.port.postMessage({type:'block', data: copy}, [copy.buffer]);
+    }
+    return true;
+  }
+}
+registerProcessor('rec-processor', RecProcessor);
+`;
+
+async function ensureWorklet() {
+  if (workletLoaded) return;
+  const url = URL.createObjectURL(new Blob([REC_WORKLET], {type:'application/javascript'}));
+  try { await ctx.audioWorklet.addModule(url); workletLoaded = true; }
+  finally { URL.revokeObjectURL(url); }
+}
+
 async function beginRecording() {
   if (!stream) {
     await $('enable').onclick();
     if (!stream) return;
   }
-  chunks = [];
-  recorder = new MediaRecorder(stream);
-  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
-  recorder.onstop = () => {
-    takeBlob = new Blob(chunks, {type: recorder.mimeType});
-    $('takeaudio').src = URL.createObjectURL(takeBlob);
-    $('take').style.display = 'block';
-    const off = +$('latency').value;
-    $('takeinfo').textContent = `${song.title} · offset ${off}ms · ${new Date().toLocaleTimeString()}`;
+  await ensureWorklet();
+  rec = { blocks: [], frames: 0, captureStart: null };
+  const srcNode = ctx.createMediaStreamSource(stream);
+  const node = new AudioWorkletNode(ctx, 'rec-processor');
+  const sink = ctx.createGain();
+  sink.gain.value = 0;                              // silent tap — keeps the node pulled
+  node.port.onmessage = e => {
+    const m = e.data;
+    if (m.type === 'start') { if (rec && rec.captureStart == null) rec.captureStart = m.time; }
+    else if (m.type === 'block' && rec) { rec.blocks.push(m.data); rec.frames += m.data.length; }
   };
-  recorder.start();
+  srcNode.connect(node).connect(sink).connect(ctx.destination);
+  recNodes = { srcNode, node, sink };
+  recording = true;
 }
+
+function finalizeTake() {
+  recording = false;
+  if (recNodes) {
+    try { recNodes.srcNode.disconnect(); } catch {}
+    try { recNodes.node.disconnect(); } catch {}
+    try { recNodes.sink.disconnect(); } catch {}
+    recNodes = null;
+  }
+  if (!rec || !rec.frames || rec.captureStart == null || !pendingGeom) { rec = null; return; }
+
+  const buf = ctx.createBuffer(1, rec.frames, ctx.sampleRate);
+  const ch = buf.getChannelData(0);
+  let o = 0;
+  for (const b of rec.blocks) { ch.set(b, o); o += b.length; }
+  takeBuffer = buf;
+
+  // anchor = seconds into the take where the backing's start (songStart) lands.
+  // Both clocks are the AudioContext's, so this is exact.
+  takeGeom = {
+    songStart: pendingGeom.songStart,
+    anchor: Math.max(0, pendingGeom.audioStart - rec.captureStart),
+  };
+
+  takeBlob = encodeWav(buf);
+  $('takeaudio').src = URL.createObjectURL(takeBlob);
+  $('take').style.display = 'block';
+  const off = +$('latency').value;
+  $('takeinfo').textContent = `${song.title} · offset ${off}ms · ${new Date().toLocaleTimeString()}`;
+  rec = null;
+}
+
+function encodeWav(buffer) {
+  const sr = buffer.sampleRate;
+  const s = buffer.getChannelData(0);
+  const n = s.length;
+  const ab = new ArrayBuffer(44 + n * 2);
+  const dv = new DataView(ab);
+  const wr = (off, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(off + i, str.charCodeAt(i)); };
+  wr(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); wr(8, 'WAVE');
+  wr(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  wr(36, 'data'); dv.setUint32(40, n * 2, true);
+  let o = 44;
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(-1, Math.min(1, s[i]));
+    dv.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+    o += 2;
+  }
+  return new Blob([ab], {type: 'audio/wav'});
+}
+
+// Play the take on top of the FULL backing (no dropouts), lined up by the sample-exact
+// anchor plus the manual round-trip offset. The silent bars are the reveal.
+function reviewTake() {
+  if (!takeBuffer || !buffers.bed || !takeGeom) return;
+  ensureCtx();
+  stopAll();
+
+  const { songStart, anchor } = takeGeom;
+  const lat = (+$('latency').value) / 1000;         // positive = mic ran late, pull it earlier
+  const R = ctx.currentTime + 0.15;
+
+  const master = ctx.createGain();
+  master.connect(ctx.destination);
+
+  const bed = ctx.createBufferSource();
+  bed.buffer = buffers.bed;
+  const bedGain = ctx.createGain();
+  bedGain.gain.value = +$('bedVol').value / 100;
+  bed.connect(bedGain).connect(master);
+
+  const voice = ctx.createBufferSource();
+  voice.buffer = takeBuffer;
+  const voiceGain = ctx.createGain();
+  voiceGain.gain.value = +$('takeVol').value / 100;
+  voice.connect(voiceGain).connect(master);
+
+  bed.start(R, songStart);
+  const voiceOffset = anchor + lat;
+  if (voiceOffset >= 0) voice.start(R, voiceOffset);
+  else voice.start(R - voiceOffset, 0);
+
+  const db = downbeats();
+  drawRibbon();
+  transport = {
+    bed, gtr: null, mute: master, bedGain, gtrGain: null, voiceGain,
+    audioStart: R, songStart, t0: R, db, startBar: 0, plan: [], countBars: 0,
+    barLen: (db[1] - db[0]) || 2, review: true,
+  };
+  $('stop').disabled = false;
+  $('play').disabled = $('record').disabled = true;
+  bed.onended = () => { if (transport) stopAll(); };
+  loop();
+}
+
+$('review').onclick = reviewTake;
+
+// live voice-level while a review plays
+$('takeVol').addEventListener('input', () => {
+  if (transport && transport.review) transport.voiceGain.gain.setTargetAtTime(+$('takeVol').value / 100, ctx.currentTime, 0.015);
+});
 
 $('savetake').onclick = () => {
   if (!takeBlob) return;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(takeBlob);
-  a.download = `${song.slug}-take-${Date.now()}.webm`;
+  a.download = `${song.slug}-take-${Date.now()}.wav`;
   a.click();
 };
 
