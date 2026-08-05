@@ -54,6 +54,28 @@ button.wide{width:100%}
 .field{margin-bottom:11px}
 .hint{font-size:10px;color:var(--ink-faint);margin-top:5px;line-height:1.45}
 
+/* level sliders */
+.lvl label{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.lvl label b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:16px;
+  padding:0;background:transparent;border:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--line)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;
+  margin-top:-5px;border-radius:50%;background:var(--live);border:none}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--live);border:none}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{outline:2px solid var(--live);outline-offset:2px}
+input[type=range]:focus-visible::-moz-range-thumb{outline:2px solid var(--live);outline-offset:2px}
+
+/* live input meter */
+.vu{height:10px;border-radius:2px;background:var(--panel-2);border:1px solid var(--line);
+  overflow:hidden;position:relative}
+.vu i{display:block;height:100%;width:0%;background:var(--ok);
+  transition:width .05s linear,background .1s linear}
+.vu i.hot{background:var(--live)}
+.vu i.clip{background:var(--rec)}
+
 /* library */
 .song{padding:8px 9px;border:1px solid transparent;border-radius:var(--r);cursor:pointer;
   display:flex;justify-content:space-between;gap:8px;align-items:baseline}
@@ -152,9 +174,10 @@ audio{width:100%;height:34px;margin-top:8px;filter:invert(.9) hue-rotate(180deg)
       <div class="transport" style="margin-top:9px">
         <button class="primary" id="review">Review with backing</button>
         <button id="savetake">Save take</button>
-        <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--ink-dim)">Voice
-          <input type="number" id="takeVol" value="100" min="0" max="100" style="width:62px">
-        </label>
+        <div class="field lvl" style="flex:1;min-width:140px;max-width:200px;margin:0">
+          <label>Voice <b id="takeVolOut">100</b></label>
+          <input type="range" id="takeVol" value="100" min="0" max="100">
+        </div>
         <span class="hint" id="takeinfo" style="margin:0"></span>
       </div>
       <div class="hint" style="margin-top:8px">Plays your take over the <b>full</b> backing — no dropouts — lined up by the recording offset. The silent bars are where you find out whether you held.</div>
@@ -164,9 +187,9 @@ audio{width:100%;height:34px;margin-top:8px;filter:invert(.9) hue-rotate(180deg)
   <div class="panel">
     <div class="eyebrow">Dropout pattern</div>
     <div class="row-3">
-      <div class="field"><label>Play bars</label><input type="number" id="playBars" value="4" min="1" max="64"></div>
-      <div class="field"><label>Silent bars</label><input type="number" id="dropBars" value="2" min="1" max="32"></div>
-      <div class="field"><label>Lead-in bars</label><input type="number" id="leadBars" value="8" min="0" max="128"></div>
+      <div class="field lvl"><label>Play bars <b id="playBarsOut">4</b></label><input type="range" id="playBars" value="4" min="1" max="64"></div>
+      <div class="field lvl"><label>Silent bars <b id="dropBarsOut">2</b></label><input type="range" id="dropBars" value="2" min="1" max="32"></div>
+      <div class="field lvl"><label>Lead-in bars <b id="leadBarsOut">8</b></label><input type="range" id="leadBars" value="8" min="0" max="128"></div>
     </div>
     <div class="row-3">
       <div class="field"><label>Meter</label>
@@ -175,11 +198,11 @@ audio{width:100%;height:34px;margin-top:8px;filter:invert(.9) hue-rotate(180deg)
       <div class="field"><label>Bar 1 is beat</label>
         <select id="offset"><option>1</option><option>2</option><option>3</option><option>4</option></select>
       </div>
-      <div class="field"><label>Nudge (ms)</label><input type="number" id="nudge" value="0" step="5" min="-500" max="500"></div>
+      <div class="field lvl"><label>Nudge (ms) <b id="nudgeOut">0</b></label><input type="range" id="nudge" value="0" step="5" min="-500" max="500"></div>
     </div>
     <div class="row">
-      <div class="field"><label>Start at bar</label><input type="number" id="startBar" value="1" min="1"></div>
-      <div class="field"><label>Count-in bars</label><input type="number" id="countIn" value="1" min="0" max="4"></div>
+      <div class="field lvl"><label>Start at bar <b id="startBarOut">1</b></label><input type="range" id="startBar" value="1" min="1" max="128"></div>
+      <div class="field lvl"><label>Count-in bars <b id="countInOut">1</b></label><input type="range" id="countIn" value="1" min="0" max="4"></div>
     </div>
     <label style="display:flex;gap:8px;align-items:center;color:var(--ink-dim)">
       <input type="checkbox" id="vary" style="width:auto"> Vary silent length ±1 bar
@@ -189,8 +212,8 @@ audio{width:100%;height:34px;margin-top:8px;filter:invert(.9) hue-rotate(180deg)
   <div class="panel">
     <div class="eyebrow">Sound</div>
     <div class="row-3">
-      <div class="field"><label>Backing level</label><input type="number" id="bedVol" value="90" min="0" max="100"></div>
-      <div class="field"><label>Vocal guide</label><input type="number" id="gtrVol" value="0" min="0" max="100"></div>
+      <div class="field lvl"><label>Backing level <b id="bedVolOut">90</b></label><input type="range" id="bedVol" value="90" min="0" max="100"></div>
+      <div class="field lvl"><label>Vocal guide <b id="gtrVolOut">0</b></label><input type="range" id="gtrVol" value="0" min="0" max="100"></div>
       <div class="field"><label>Click</label>
         <select id="clickMode">
           <option value="none" selected>Off</option>
@@ -209,6 +232,11 @@ audio{width:100%;height:34px;margin-top:8px;filter:invert(.9) hue-rotate(180deg)
       <select id="device"><option>Grant mic access to list devices</option></select>
     </div>
     <button id="enable">Enable microphone</button>
+    <div class="field" style="margin-top:12px">
+      <label>Input level <b id="meterDb" style="color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums">—</b></label>
+      <div class="vu"><i id="vubar"></i></div>
+      <div class="hint" id="meterHint">Enable the mic, then sing or tap the capsule — the bar should jump. If it stays flat, no signal is reaching the browser (check gain, phantom power, mute, or the physical input on your interface).</div>
+    </div>
     <div class="warn">Monitor yourself through your interface's own direct monitoring, not through the browser. Browser monitoring adds enough delay to drag you flat.</div>
     <div class="field" style="margin-top:12px">
       <label>Recording offset (ms)</label>
@@ -390,11 +418,18 @@ function drawRibbon(currentBar = -1) {
   $(id).addEventListener('change', () => { if (song) { drawRibbon(); rescheduleMute(); } });
 });
 
+// keep each slider's readout in step while dragging
+['playBars','dropBars','leadBars','nudge','startBar','countIn'].forEach(id => {
+  $(id).addEventListener('input', () => { $(id + 'Out').textContent = $(id).value; });
+});
+
 // backing / vocal-guide levels apply live while the song plays
 $('bedVol').addEventListener('input', () => {
+  $('bedVolOut').textContent = $('bedVol').value;
   if (transport) transport.bedGain.gain.setTargetAtTime(+$('bedVol').value / 100, ctx.currentTime, 0.015);
 });
 $('gtrVol').addEventListener('input', () => {
+  $('gtrVolOut').textContent = $('gtrVol').value;
   if (transport && transport.gtrGain) transport.gtrGain.gain.setTargetAtTime(+$('gtrVol').value / 100, ctx.currentTime, 0.015);
 });
 
@@ -651,6 +686,7 @@ $('enable').onclick = async () => {
     });
     $('enable').textContent = 'Microphone ready';
     $('enable').disabled = true;
+    startMeter();
   } catch (e) {
     $('enable').textContent = 'Access denied — check browser permissions';
   }
@@ -661,7 +697,40 @@ $('device').onchange = async () => {
   stream = await navigator.mediaDevices.getUserMedia({
     audio: {deviceId:{exact:$('device').value}, echoCancellation:false, autoGainControl:false, noiseSuppression:false}
   });
+  startMeter();
 };
+
+// Live input meter — a monitoring tap only (never recorded), so you can confirm
+// signal is actually reaching the browser before you rely on a take.
+let meterNodes = null, meterRaf = null;
+function startMeter() {
+  ensureCtx();
+  if (meterRaf) cancelAnimationFrame(meterRaf);
+  if (meterNodes) { try { meterNodes.src.disconnect(); } catch {} }
+  if (!stream) return;
+  const src = ctx.createMediaStreamSource(stream);
+  const an = ctx.createAnalyser();
+  an.fftSize = 1024;
+  src.connect(an);                                   // not connected to destination — silent tap
+  meterNodes = { src, an };
+  const buf = new Float32Array(an.fftSize);
+  const bar = $('vubar');
+  let peakHold = 0;
+  const tick = () => {
+    an.getFloatTimeDomainData(buf);
+    let peak = 0;
+    for (let i = 0; i < buf.length; i++) { const v = Math.abs(buf[i]); if (v > peak) peak = v; }
+    peakHold = Math.max(peak, peakHold * 0.92);
+    const db = peakHold > 0 ? 20 * Math.log10(peakHold) : -Infinity;
+    // map -60dB..0dB to 0..100%
+    const pct = Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+    bar.style.width = pct + '%';
+    bar.className = peakHold >= 0.99 ? 'clip' : (db > -12 ? 'hot' : '');
+    $('meterDb').textContent = db === -Infinity ? '−∞ dB' : `${db.toFixed(0)} dB`;
+    meterRaf = requestAnimationFrame(tick);
+  };
+  tick();
+}
 
 // Capture happens inside the AudioContext (an AudioWorklet), not MediaRecorder, so the
 // take shares the backing's clock. That's what lets us line the two up later without
@@ -827,6 +896,7 @@ $('review').onclick = reviewTake;
 
 // live voice-level while a review plays
 $('takeVol').addEventListener('input', () => {
+  $('takeVolOut').textContent = $('takeVol').value;
   if (transport && transport.review) transport.voiceGain.gain.setTargetAtTime(+$('takeVol').value / 100, ctx.currentTime, 0.015);
 });
 
