@@ -742,9 +742,14 @@ class RecProcessor extends AudioWorkletProcessor {
     const input = inputs[0];
     if (input && input[0] && input[0].length) {
       if (!this._started) { this._started = true; this.port.postMessage({type:'start', time: currentTime}); }
-      const src = input[0];
-      const copy = new Float32Array(src.length);
-      copy.set(src);
+      const n = input[0].length;
+      const copy = new Float32Array(n);
+      // Sum all input channels — the mic may be on channel 0 or 1 depending on
+      // which interface input it's plugged into; grabbing only ch0 loses it.
+      for (let c = 0; c < input.length; c++) {
+        const ch = input[c];
+        if (ch) for (let i = 0; i < n; i++) copy[i] += ch[i];
+      }
       this.port.postMessage({type:'block', data: copy}, [copy.buffer]);
     }
     return true;
