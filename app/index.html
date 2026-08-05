@@ -395,7 +395,7 @@ $('bedVol').addEventListener('input', () => {
   if (transport) transport.bedGain.gain.setTargetAtTime(+$('bedVol').value / 100, ctx.currentTime, 0.015);
 });
 $('gtrVol').addEventListener('input', () => {
-  if (transport && !transport.review && transport.gtrGain) transport.gtrGain.gain.setTargetAtTime(+$('gtrVol').value / 100, ctx.currentTime, 0.015);
+  if (transport && transport.gtrGain) transport.gtrGain.gain.setTargetAtTime(+$('gtrVol').value / 100, ctx.currentTime, 0.015);
 });
 
 // ---------------------------------------------------------------- transport
@@ -781,15 +781,31 @@ function reviewTake() {
   bed.buffer = buffers.bed;
   const bedGain = ctx.createGain();
   bedGain.gain.value = +$('bedVol').value / 100;
-  bed.connect(bedGain).connect(master);
+  bed.connect(bedGain).connect(master);                 // backing stays centered
 
+  // your take, panned hard right
   const voice = ctx.createBufferSource();
   voice.buffer = takeBuffer;
   const voiceGain = ctx.createGain();
   voiceGain.gain.value = +$('takeVol').value / 100;
-  voice.connect(voiceGain).connect(master);
+  const voicePan = ctx.createStereoPanner();
+  voicePan.pan.value = 1;
+  voice.connect(voiceGain).connect(voicePan).connect(master);
+
+  // original vocal reference, panned hard left, at the Vocal guide level
+  let gtr = null, gtrGain = null;
+  if (buffers.gtr) {
+    gtr = ctx.createBufferSource();
+    gtr.buffer = buffers.gtr;
+    gtrGain = ctx.createGain();
+    gtrGain.gain.value = +$('gtrVol').value / 100;
+    const gtrPan = ctx.createStereoPanner();
+    gtrPan.pan.value = -1;
+    gtr.connect(gtrGain).connect(gtrPan).connect(master);
+  }
 
   bed.start(R, songStart);
+  if (gtr) gtr.start(R, songStart);                     // reference aligns to the song, not the take
   const voiceOffset = anchor + lat;
   if (voiceOffset >= 0) voice.start(R, voiceOffset);
   else voice.start(R - voiceOffset, 0);
@@ -797,7 +813,7 @@ function reviewTake() {
   const db = downbeats();
   drawRibbon();
   transport = {
-    bed, gtr: null, mute: master, bedGain, gtrGain: null, voiceGain,
+    bed, gtr, mute: master, bedGain, gtrGain, voiceGain,
     audioStart: R, songStart, t0: R, db, startBar: 0, plan: [], countBars: 0,
     barLen: (db[1] - db[0]) || 2, review: true,
   };
